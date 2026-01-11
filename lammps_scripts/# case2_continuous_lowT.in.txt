@@ -1,0 +1,85 @@
+# case2_continuous_lowT.in
+units           lj
+atom_style      atomic
+dimension       3
+boundary        p p p
+
+variable Lx equal 200
+variable Ly equal 20
+variable Lz equal 20
+variable rho0 equal 0.6
+variable T0 equal 0.7
+variable A equal 0.5
+variable f equal 0.005
+variable omega equal 2.0*PI*${f}
+variable rc equal 2.5
+
+region box block 0 ${Lx} 0 ${Ly} 0 ${Lz}
+create_box 2 box
+
+region left_wall block 0 1.0 0 ${Ly} 0 ${Lz}
+lattice sc 0.82
+create_atoms 2 region left_wall
+
+region right_wall block 199.0 ${Lx} 0 ${Ly} 0 ${Lz}
+create_atoms 2 region right_wall
+
+variable Vfluid equal 196.0*${Ly}*${Lz}
+variable Nfluid equal ${rho0}*${Vfluid}
+region fluid_region block 2.0 198.0 0 ${Ly} 0 ${Lz}
+create_atoms 1 random ${Nfluid} 22222 fluid_region
+
+mass 1 1.0
+mass 2 1.0
+
+pair_style lj/smooth/linear ${rc}
+pair_coeff 1 1 1.0 1.0 ${rc}
+pair_coeff 1 2 1.0 1.0 ${rc}
+pair_coeff 2 2 0.0 1.0 ${rc}
+
+neighbor 0.5 bin
+neigh_modify delay 0 every 1 check yes
+
+timestep 0.001
+
+delete_atoms overlap 0.8 all all
+
+group wall_left type 2
+group wall_right type 2
+group fluid type 1
+
+velocity fluid create ${T0} 12345 dist gaussian
+velocity wall_left set 0 0 0
+velocity wall_right set 0 0 0
+
+fix freeze_right wall_right setforce 0.0 0.0 0.0
+
+region thermo_zone block 160.0 ${Lx} 0 ${Ly} 0 ${Lz}
+group thermo_zone region thermo_zone
+group fluid_thermo intersect fluid thermo_zone
+group fluid_bulk subtract fluid fluid_thermo
+
+fix nve_all fluid nve
+fix langevin_damp fluid_thermo langevin ${T0} ${T0} 1.0 98237
+
+thermo 500
+thermo_style custom step temp pe ke press density atoms
+
+dump alldump all custom 1000 dump_case2_continuous_lowT.lammpstrj id type x y z vx vy vz
+dump_modify alldump sort id
+
+run 5000
+
+timestep 0.002
+run 3000
+
+timestep 0.004
+run 2000
+
+variable force_osc equal ${A}*${omega}*${omega}*sin(${omega}*step*dt)
+fix wall_osc wall_left aveforce v_force_osc 0.0 0.0
+
+run 50000
+
+write_data final_case2_continuous_lowT.lmp
+print "DONE case2"
